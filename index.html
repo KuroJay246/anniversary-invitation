@@ -164,6 +164,8 @@
           packet.slice(28),
         );
         const frame = document.createElement("iframe");
+        const starts = Date.parse("2026-12-29T00:00:00-04:00");
+        let openPremiere;
         if (location.hash.startsWith("#p=")) {
           const token = location.hash.slice(3);
           if (!/^[a-zA-Z0-9_-]{80}$/.test(token))
@@ -192,29 +194,35 @@
           const code = Array.from(new Uint8Array(raw), (b) =>
             b.toString(16).padStart(2, "0"),
           ).join("");
-          const anniversary = () =>
-            Date.now() >= Date.parse("2026-12-29T00:00:00-04:00") &&
-            Date.now() < Date.parse("2026-12-30T00:00:00-04:00");
           const host = "https://us-premiere-29dec26-jm.web.app/";
-          // Until the ticket-aware release is live, let the existing premiere
-          // present its own roses and ticket once on the anniversary.
-          const hostedRoses = true;
-          if (hostedRoses && anniversary()) {
-            location.replace(host + "?invite#" + code);
-            return;
-          }
-          window.addEventListener("message", (event) => {
-            if (
-              event.source !== frame.contentWindow ||
-              event.data !== "ticket-torn"
-            )
-              return;
-            if (!anniversary()) return;
-            location.assign(
-              host + (hostedRoses ? "?invite#" : "?ticket#") + code,
-            );
-          });
+          openPremiere = () => location.replace(host + "?invite#" + code);
         }
+        // An already-open invitation must hand off at midnight too.
+        let timer, redirected = false;
+        function checkPremiere() {
+          clearTimeout(timer);
+          if (redirected) return true;
+          const delay = starts - Date.now();
+          if (delay > 0) {
+            timer = setTimeout(checkPremiere, Math.min(delay, 2147483647));
+            return false;
+          }
+          if (openPremiere) {
+            redirected = true;
+            openPremiere();
+          } else {
+            // The shared word alone can never supply a private movie credential.
+            if (frame.isConnected) frame.replaceWith(panel);
+            statusLine.textContent = "Open the complete invitation link you received to collect your ticket.";
+            form.querySelector("input").value = "";
+            form.querySelector("button").disabled = false;
+          }
+          return true;
+        }
+        const panel = document.querySelector("main");
+        if (checkPremiere()) return;
+        window.addEventListener("pageshow", checkPremiere);
+        document.addEventListener("visibilitychange", checkPremiere);
         frame.title = "Your invitation";
         frame.sandbox = "allow-scripts allow-downloads";
         frame.srcdoc = new TextDecoder().decode(data);
